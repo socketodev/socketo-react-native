@@ -1,0 +1,58 @@
+name: Publish
+
+# Publishes the package to npm when a version tag (0.1.0) is pushed. npm trusted publishing (OIDC):
+# npmjs.com lists this file as the package's trusted publisher, so no npm token is stored, and each
+# version shows the commit it was built from.
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that the tag is the package's version
+        run: test "$(node -p "require('./package.json').version")" = "$TAG"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run typecheck
+      - run: bun run build
+
+      - name: Publish, unless npm has this version
+        run: |
+          name=$(node -p "require('./package.json').name")
+          if npm view "$name@$TAG" version; then
+            echo "$name@$TAG is already on npm"
+            exit 0
+          fi
+          bun pm pack --ignore-scripts --filename package.tgz
+          npm publish ./package.tgz --access public
