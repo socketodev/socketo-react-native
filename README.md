@@ -26,7 +26,45 @@ push.on('message.created', (event) => {
 
 `tokenProvider` gets a [user token](https://socketo.dev/docs/node#sign-user-tokens) from your backend. The client connects while the app is open, reconnects by itself and hands you each event once.
 
-Do not create it where it can run again, such as in a component's render: each client is another connection, and only `logout()` ends it.
+Do not create it where it can run again, such as in a component's render or effect: each client is another connection, and only `logout()` ends it. Keep it in a module of its own:
+
+```ts
+// push.ts
+import { createPushClient, type PushClient } from '@socketo/react-native'
+
+let push: PushClient | undefined
+
+export function getPush(session: string) {
+  push ??= createPushClient({
+    appId: 'your-app-id',
+    tokenProvider: async () => {
+      const response = await fetch('https://api.example.com/push-token', {
+        headers: { Authorization: `Bearer ${session}` },
+      })
+      return (await response.json()).token
+    },
+  })
+  return push
+}
+
+export async function endPush() {
+  const ending = push
+  push = undefined // a new login gets a new client
+  const deviceId = ending?.deviceId
+  await ending?.logout()
+  return deviceId // for your own logout request: see Log out
+}
+```
+
+A component then only adds and removes its handler:
+
+```ts
+useEffect(
+  () =>
+    getPush(session).on('message.created', (event) => addMessage(event.data)),
+  [session],
+)
+```
 
 `event` has `data`, `eventId`, `topic` and `push`. Use `push.on('*', handler)` for every event. `on` returns a function that removes the handler, like `push.off(name, handler)`.
 
